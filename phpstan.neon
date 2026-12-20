@@ -1,0 +1,15 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    level: 8
+    paths:
+        - config
+        - database
+        - src
+        # The fixtures use the trait, which PHPStan analyses only through a class.
+        - tests/Fixtures
+    ignoreErrors:
+        -
+            identifier: larastan.noEnvCallsOutsideOfConfig
+            path: config/idempotent-tools.php
