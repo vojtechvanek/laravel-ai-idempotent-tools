@@ -10,7 +10,7 @@ Your support agent has a `RefundOrder` tool. The tool calls the payment API, the
 
 The same happens when a user double-clicks Approve on a tool that needs approval, and when the model repeats a tool call under a new call ID. Nothing in the tool itself knows the refund has already happened.
 
-Measured with the demo app, on laravel/ai 1.6:
+Reproduced on laravel/ai 1.6 with a small Laravel app, a fake model and the same tool with and without the trait:
 
 | Situation | Without the package | With the package |
 | --- | --- | --- |
@@ -59,6 +59,8 @@ class RefundOrder implements Tool
 
 Build the key from business fields, not from the tool call ID. A model that retries the same refund sends a new call ID, and the key must stay the same.
 
+The key defines what counts as the same action. `refund:A-1001` allows one refund per order, ever. If an order may be refunded in parts, put what makes each part distinct into the key, such as the ID of the refund request.
+
 Before `perform()` runs, the package inserts and commits a claim row for the key. Only the call that inserted the row runs the effect.
 
 ### What a repeat is told
@@ -91,6 +93,8 @@ The texts live in a lang file you can publish with `--tag=idempotent-tools-lang`
 Keys are unique per scope. The scope defaults to the tool name the model sees, so `refund:A-1001` in `RefundOrder` does not collide with the same key in another tool. Override `idempotencyScope()` when two tools must share one key space.
 
 ### When the tool fails
+
+An unexpected exception keeps the key claimed until a person resolves it, because it may have been thrown after the effect. Throw `NotPerformed` from the paths where you know nothing happened.
 
 | `perform()` throws | Claim | Why |
 | --- | --- | --- |
@@ -173,7 +177,7 @@ php artisan vendor:publish --tag=idempotent-tools-config
 | `connection` | `null` (default connection) | Database connection for the claims table. Also `IDEMPOTENT_TOOLS_CONNECTION`. |
 | `table` | `idempotent_tool_claims` | Table name, read by the migration and the store. |
 | `wait` | `5` | Seconds a repeat waits for a running claim to finish. `0` disables waiting. |
-| `stale_after` | `300` | Seconds after which a claim without a result is reported as "outcome unknown" instead of "in progress". |
+| `stale_after` | `300` | Seconds after which a claim without a result is reported as "outcome unknown" instead of "in progress". Set it above the longest run of your slowest tool. |
 
 ## Guarantees and limits
 
@@ -181,15 +185,17 @@ php artisan vendor:publish --tag=idempotent-tools-config
 
 **It is at-most-once, not exactly-once.** If the process dies after the claim and before the effect, the effect never happened and the claim remains. The package cannot know that, so it reports "outcome unknown" and waits for a person.
 
-**The retention window is yours.** Claims are kept until you delete them. `php artisan idempotent-tools:prune --days=90` deletes done claims older than 90 days, and after that the same key may run again. Unknown and running claims are never pruned.
+**The retention window is yours.** Claims are kept until you delete them. `php artisan idempotent-tools:prune --days=90` deletes done claims older than 90 days, and after that the same key may run again. Unknown and running claims are never pruned. The stored result is the tool's output in plain text, so treat the table like any other place that may hold personal data.
 
 **It stops the second effect, not the second model turn.** The retried job still calls the model and pays for the tokens. The model then receives the stored result in place of a new effect.
+
+**Why not `Cache::lock()` or a unique index in the tool.** A lock expires and leaves no trace after a crash, so the retry runs the effect again. A bare unique index stops the duplicate but gives the model a database error, which it reads as a reason to retry. The package adds the stored result, the unknown state and the message the model receives.
 
 **It does not make the external call idempotent.** If your payment provider accepts an idempotency key, send one as well. The two protect against different failures.
 
 **Not for `AgentTool` or sub-agent tools.** The trait wraps `handle()`, and laravel/ai streams sub-agents through `stream()`, which would bypass it. Guard the side-effecting tools inside the sub-agent instead.
 
-**Databases.** SQLite, MySQL 8, MariaDB and PostgreSQL. SQL Server is not supported, because Laravel has no `insertOrIgnore` for it. The key is stored as a SHA-256 hash under the unique index, so long keys and keys that differ only in case or accents stay distinct on every engine.
+**Databases.** SQLite, MySQL 8 and PostgreSQL 16 run in CI; MariaDB 11 was tested locally. SQL Server is not supported, because Laravel has no `insertOrIgnore` for it. The key is stored as a SHA-256 hash under the unique index, so long keys and keys that differ only in case or accents stay distinct on every engine.
 
 **Transactions.** A claim made inside an open transaction would be invisible to other workers and would vanish on rollback while the refund stayed. The package throws a `LogicException` in that case. If your tools run inside transactions, give the claims a separate connection:
 
@@ -208,7 +214,7 @@ A separate connection is the right choice for external effects such as payments 
 
 **[laravel/ai #1299](https://github.com/laravel/ai/pull/1299)** (open at the time of writing) claims approved tool calls in the conversation store before a resume runs them. It fixes the double approval inside the SDK, for every approvable tool, with no change to the tool. It is keyed by the tool call ID, so it does not cover a queue retry of a tool that needs no approval, or a model repeating the call under a new ID. If it is merged, use both: this package covers the cases a call ID cannot.
 
-**[obaid/laravel-clutch](https://github.com/obaid/laravel-clutch)** is an agent harness with durable sessions, resumable runs, approvals and budgets. It includes an idempotency ledger with a similar design, for tools passed through `Clutch::policy()`. Choose it when you want the whole runtime. This package does one thing and works with a plain laravel/ai agent.
+**[obaid/laravel-clutch](https://github.com/obaid/laravel-clutch)** is an agent harness with durable sessions, resumable runs, approvals and budgets. It includes an idempotency ledger with a similar design, for tools passed through `Clutch::policy()`, and currently requires laravel/ai 0.11. Choose it when you want the whole runtime. This package does one thing and works with a plain laravel/ai agent.
 
 ## License
 
