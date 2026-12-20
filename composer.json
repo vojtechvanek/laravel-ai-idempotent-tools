@@ -1,0 +1,67 @@
+{
+    "name": "vojtechvanek/laravel-ai-idempotent-tools",
+    "description": "At-most-once execution for side-effecting laravel/ai agent tools, across queue retries, double approvals and repeated tool calls.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "laravel",
+        "laravel-ai",
+        "ai-sdk",
+        "agents",
+        "tools",
+        "idempotent",
+        "idempotency",
+        "at-most-once"
+    ],
+    "authors": [
+        {
+            "name": "Vojtěch Vaněk"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/vojtechvanek/laravel-ai-idempotent-tools/issues",
+        "source": "https://github.com/vojtechvanek/laravel-ai-idempotent-tools"
+    },
+    "require": {
+        "php": "^8.3",
+        "illuminate/console": "^12.0|^13.0",
+        "illuminate/contracts": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "illuminate/support": "^12.0|^13.0",
+        "laravel/ai": "^1.4"
+    },
+    "require-dev": {
+        "larastan/larastan": "^3.0",
+        "laravel/pint": "^1.26",
+        "orchestra/testbench": "^10.6|^11.0",
+        "pestphp/pest": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "VojtechVanek\\IdempotentTools\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "VojtechVanek\\IdempotentTools\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "pest",
+        "lint": "pint --test",
+        "analyse": "phpstan analyse"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "VojtechVanek\\IdempotentTools\\IdempotentToolsServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
+    }
+}
